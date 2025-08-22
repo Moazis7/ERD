@@ -1,0 +1,298 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum MaterialRequestStatus {
+  DRAFT
+  APPROVED
+  REJECTED
+  CLOSED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ISSUED
+  RECEIVED
+  CLOSED
+}
+
+model Project {
+  id              String            @id @default(uuid())
+  code            String            @unique
+  name            String
+  description     String?
+  client          String?
+  startDate       DateTime?
+  endDate         DateTime?
+  status          String            @default("PLANNED")
+  budget          Float?
+  currency        String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  wbs             WbsNode[]
+  boqItems        BoqItem[]
+  MaterialRequest MaterialRequest[]
+  PurchaseOrder   PurchaseOrder[]
+  Warehouse       Warehouse[]
+  MaterialIssue   MaterialIssue[]
+  JobCostLedger   JobCostLedger[]
+
+  @@map("projects")
+}
+
+model WbsNode {
+  id              String            @id @default(uuid())
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId       String
+  parentId        String?
+  code            String
+  name            String
+  level           Int               @default(1)
+  boqItems        BoqItem[]
+  MaterialRequest MaterialRequest[]
+  MaterialIssue   MaterialIssue[]
+  JobCostLedger   JobCostLedger[]
+
+  @@index([projectId])
+  @@map("wbs_nodes")
+}
+
+model BoqItem {
+  id          String   @id @default(uuid())
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId   String
+  wbsNode     WbsNode? @relation(fields: [wbsId], references: [id], onDelete: SetNull)
+  wbsId       String?
+  itemNo      String
+  description String
+  uom         String
+  qty         Float
+  unitPrice   Float
+  costCodeId  String?
+
+  @@index([projectId])
+  @@index([wbsId])
+  @@map("boq_items")
+}
+
+model MaterialRequest {
+  id          String                @id @default(uuid())
+  mrNo        String                @unique
+  project     Project?              @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  projectId   String?
+  wbsNode     WbsNode?              @relation(fields: [wbsId], references: [id], onDelete: SetNull)
+  wbsId       String?
+  requestedBy String?
+  status      MaterialRequestStatus @default(DRAFT)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  lines       MRLine[]
+
+  @@index([mrNo])
+  @@index([projectId])
+  @@index([wbsId])
+  @@map("material_requests")
+}
+
+model MRLine {
+  id              String          @id @default(uuid())
+  materialRequest MaterialRequest @relation(fields: [mrId], references: [id], onDelete: Cascade)
+  mrId            String
+  description     String
+  qty             Float
+  uom             String
+  costCodeId      String?
+
+  @@index([mrId])
+  @@map("mr_lines")
+}
+
+model PurchaseOrder {
+  id        String              @id @default(uuid())
+  poNo      String              @unique
+  supplier  String
+  project   Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  projectId String?
+  total     Float               @default(0)
+  status    PurchaseOrderStatus @default(DRAFT)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  lines     POLine[]
+  Grn       Grn[]
+
+  @@index([poNo])
+  @@index([projectId])
+  @@map("purchase_orders")
+}
+
+model POLine {
+  id            String        @id @default(uuid())
+  purchaseOrder PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  poId          String
+  description   String
+  qty           Float
+  unitPrice     Float
+  costCodeId    String?
+
+  @@index([poId])
+  @@map("po_lines")
+}
+
+model Warehouse {
+  id            String          @id @default(uuid())
+  project       Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  projectId     String?
+  name          String
+  location      String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  stockBalances StockBalance[]
+  grns          Grn[]
+  MaterialIssue MaterialIssue[]
+
+  @@index([projectId])
+  @@map("warehouses")
+}
+
+model StockItem {
+  id                String              @id @default(uuid())
+  sku               String              @unique
+  description       String
+  uom               String
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  stockBalances     StockBalance[]
+  GrnLine           GrnLine[]
+  MaterialIssueLine MaterialIssueLine[]
+
+  @@index([sku])
+  @@map("stock_items")
+}
+
+model StockBalance {
+  id          String    @id @default(uuid())
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  warehouseId String
+  item        StockItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  itemId      String
+  qtyOnHand   Float     @default(0)
+  reservedQty Float     @default(0)
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([warehouseId, itemId])
+  @@index([warehouseId])
+  @@index([itemId])
+  @@map("stock_balances")
+}
+
+model Grn {
+  id            String         @id @default(uuid())
+  grnNo         String         @unique
+  purchaseOrder PurchaseOrder? @relation(fields: [poId], references: [id], onDelete: SetNull)
+  poId          String?
+  warehouse     Warehouse      @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  warehouseId   String
+  receivedBy    String?
+  receivedAt    DateTime       @default(now())
+  createdAt     DateTime       @default(now())
+  lines         GrnLine[]
+
+  @@index([grnNo])
+  @@index([warehouseId])
+  @@index([poId])
+  @@map("grns")
+}
+
+model GrnLine {
+  id          String     @id @default(uuid())
+  grn         Grn        @relation(fields: [grnId], references: [id], onDelete: Cascade)
+  grnId       String
+  item        StockItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  itemId      String?
+  description String
+  qty         Float
+  unitPrice   Float
+
+  @@index([grnId])
+  @@index([itemId])
+  @@map("grn_lines")
+}
+
+model MaterialIssue {
+  id          String              @id @default(uuid())
+  issueNo     String              @unique
+  warehouse   Warehouse           @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  warehouseId String
+  project     Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  projectId   String?
+  wbsNode     WbsNode?            @relation(fields: [wbsId], references: [id], onDelete: SetNull)
+  wbsId       String?
+  issuedBy    String?
+  issuedAt    DateTime            @default(now())
+  lines       MaterialIssueLine[]
+
+  @@index([issueNo])
+  @@index([warehouseId])
+  @@index([projectId])
+  @@index([wbsId])
+  @@map("material_issues")
+}
+
+model MaterialIssueLine {
+  id            String        @id @default(uuid())
+  materialIssue MaterialIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  issueId       String
+  item          StockItem?    @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  itemId        String?
+  qty           Float
+  costCodeId    String?
+
+  @@index([issueId])
+  @@index([itemId])
+  @@map("material_issue_lines")
+}
+
+model JobCostLedger {
+  id         String   @id @default(uuid())
+  project    Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId  String?
+  wbsNode    WbsNode? @relation(fields: [wbsId], references: [id], onDelete: Cascade)
+  wbsId      String?
+  costCodeId String?
+  docType    String
+  docId      String
+  debit      Float    @default(0)
+  credit     Float    @default(0)
+  memo       String?
+  postedAt   DateTime @default(now())
+
+  @@index([projectId])
+  @@index([wbsId])
+  @@index([costCodeId])
+  @@map("job_cost_ledger")
+}
+
+enum Role {
+  ADMIN
+  USER
+  PROJECT_MANAGER
+  PROCUREMENT_OFFICER
+  WAREHOUSE_MANAGER
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  role      Role
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
